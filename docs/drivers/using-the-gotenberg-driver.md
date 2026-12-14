@@ -116,3 +116,70 @@ Note that Gotenberg requires header and footer HTML to be complete HTML document
 Headers and footers do not inherit CSS from the main HTML. Set their font size explicitly and leave enough space in the top and bottom margins.
 
 The adapter has a 60-second HTTP timeout and 64 MiB response limit by default. Redirects are not followed. Use `basic_auth` on the driver if your service requires authentication.
+
+## Converting Office documents
+
+Gotenberg's LibreOffice route can convert uploaded Office files (`.doc`, `.docx`, `.xls`, `.xlsx`, `.pptx`, `.odt`, `.ods`, `.rtf`, and similar formats) to PDF bytes using `convert_office` or `convert_office_with_options`:
+
+```rust
+# use std::io::{Read, Write};
+# let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+# let addr = listener.local_addr()?;
+# let pdf_body = spatie_pdf::testing::dummy_pdf()?;
+# let server = std::thread::spawn(move || {
+#     for _ in 0..3 {
+#         let (mut stream, _) = listener.accept().unwrap();
+#         let mut buf = [0u8; 4096];
+#         let _ = stream.read(&mut buf);
+#         write!(
+#             stream,
+#             "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\nContent-Type: application/pdf\r\n\r\n",
+#             pdf_body.len()
+#         ).unwrap();
+#         stream.write_all(&pdf_body).unwrap();
+#     }
+# });
+# let docx_bytes = b"PK\x03\x04example-docx".to_vec();
+# let xlsx_bytes = b"PK\x03\x04example-xlsx".to_vec();
+use spatie_pdf::drivers::{GotenbergDriver, OfficeConversionOptions};
+
+let driver = GotenbergDriver::new("http://localhost:3000");
+# let driver = GotenbergDriver::new(format!("http://{addr}"));
+
+let pdf = driver.convert_office("quote.docx", &docx_bytes)?;
+
+let excerpt_pdf = driver.convert_office_with_options(
+    "quote.docx",
+    &docx_bytes,
+    &OfficeConversionOptions::new()
+        .landscape()
+        .page_ranges("1-2")
+        .pdfa("PDF/A-2b")
+        .pdfua(),
+)?;
+
+let sheets_pdf = driver.convert_office_with_options(
+    "summary.xlsx",
+    &xlsx_bytes,
+    &OfficeConversionOptions::new()
+        .landscape()
+        .single_page_sheets(),
+)?;
+# assert!(pdf.starts_with(b"%PDF-"));
+# assert!(excerpt_pdf.starts_with(b"%PDF-"));
+# assert!(sheets_pdf.starts_with(b"%PDF-"));
+# server.join().unwrap();
+# Ok::<(), spatie_pdf::Error>(())
+```
+
+`single_page_sheets()` puts each sheet, including hidden sheets, on its own page. It cannot be combined with `page_ranges()` because LibreOffice overrides page ranges in whole-sheet mode. `"PDF/A-4"` requires Gotenberg 8.39 or newer, and `"PDF/A-1b"` cannot be combined with `pdfua()`.
+
+Both methods reuse the driver's base URL, Basic authentication, HTTP timeout, response size limit, and `%PDF-` output verification. Call them inside `tokio::task::spawn_blocking` from async handlers.
+
+### Handling uploaded documents
+
+Pass a plain filename such as `quote.docx`, not a filesystem path. The driver rejects empty content and filenames containing path separators, quotes, control characters, or leading or trailing whitespace. It sends the bytes you provide and does not open local files.
+
+Validate allowed file types and upload sizes in your application before reading a document into memory. The driver's `max_bytes` limits the PDF response, not the upload, and conversion copies the input bytes into the multipart request.
+
+Keep the Gotenberg URL in trusted application configuration. Run an up-to-date Gotenberg service with resource limits and restricted network access when processing untrusted documents. Filename validation does not sanitize document content or prevent LibreOffice from loading external resources.
