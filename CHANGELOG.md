@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.7 - 2026-12-16
+
+- Upgrade HTTP transports to reqwest 0.13 and refresh dependencies.
+- Test Laravel Rust 0.4 explicitly alongside 0.1, 0.2, 0.3, and the latest release.
+
 ## 0.1.6 - 2026-12-14
 
 - Add Gotenberg LibreOffice conversion for Office documents, with validated options and the existing HTTP safeguards.
