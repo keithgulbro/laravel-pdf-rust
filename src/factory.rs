@@ -119,7 +119,7 @@ impl std::fmt::Debug for PdfFactory {
 /// Register the configured factory and environment-backed typed settings.
 /// Application config and container bindings retain their native override precedence.
 pub fn service_provider(factory: PdfFactory) -> impl ServiceProvider {
-    Package::new("pdf")
+    Package::<PdfConfig>::new("pdf")
         .config(|config, env| {
             config.set(PdfConfig::from_env(env));
         })
